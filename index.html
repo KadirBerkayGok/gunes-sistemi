@@ -1,0 +1,1058 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Güneş Sistemi Laboratuvarı</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;600&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+/* VOICE: bir gözlemevi kontrol masası — sakin, teknik, kesin
+   IDEA: uçuş kontrol konsolu; sahne pencere, paneller enstrüman
+   PICTURE: tam ekran 3D güneş sistemi, kenarlarda cam paneller
+   COLOUR/TYPE: derin uzay siyahı, güneş turuncusu vurgu, buz mavisi veri; Chakra Petch + IBM Plex
+   LAYOUT: sol kontrol, sağ inceleme kartı, altta enerji hatası grafiği */
+:root{color-scheme:dark;--bg:#03050a;--pn:rgba(9,13,22,.84);--ln:rgba(150,180,230,.16);--ink:#e8eef8;--mut:#8f9bb2;--sun:#ffae42;--ice:#6fd6ff;--bad:#ff6b6b;--ok:#82e39a;--yel:#ffd166}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:14px/1.45 "IBM Plex Sans",system-ui,sans-serif;overflow:hidden}
+canvas#gl{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none}
+.pn{position:fixed;background:var(--pn);border:1px solid var(--ln);border-radius:12px;backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);box-shadow:0 10px 40px rgba(0,0,0,.45)}
+h1,h2,h3{font-family:"Chakra Petch",sans-serif;font-weight:600;margin:0;letter-spacing:.01em}
+.mono,.mat td,.num{font-family:"IBM Plex Mono",ui-monospace,monospace}
+button,select,input{font:inherit;color:inherit}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<canvas id="gl"></canvas>
+
+<style>
+#L{top:12px;left:12px;width:300px;max-height:calc(100% - 178px);overflow:auto;padding:14px 14px 10px}
+#L h1{font-size:20px;line-height:1.1;color:var(--sun)}
+#L .sub{color:var(--mut);font-size:12.5px;margin:4px 0 8px}
+details{border-top:1px solid var(--ln);padding:8px 0}
+summary{cursor:pointer;font-family:"Chakra Petch";font-weight:600;font-size:14px;color:#cfe3ff;list-style:none;display:flex;justify-content:space-between}
+summary::after{content:"+";color:var(--mut)}details[open] summary::after{content:"–"}
+.row{display:flex;align-items:center;gap:8px;margin:7px 0;flex-wrap:wrap}
+.row label{flex:1;color:var(--mut);font-size:12.5px}
+.val{font-family:"IBM Plex Mono";font-size:12px;color:var(--ice);white-space:nowrap}
+input[type=range]{width:100%;accent-color:var(--sun);height:22px}
+select{background:#111827;border:1px solid var(--ln);border-radius:8px;padding:6px 8px;width:100%}
+.btn{background:#162033;border:1px solid var(--ln);border-radius:8px;padding:7px 10px;cursor:pointer;min-height:34px}
+.btn:hover{border-color:var(--ice)}.btn.on{background:#3a2a12;border-color:var(--sun);color:#ffd9a0}
+.btn:disabled{opacity:.35;cursor:not-allowed}
+.btn.big{width:100%;margin-top:4px}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.grid3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px}
+.chips{display:flex;flex-wrap:wrap;gap:5px}
+.chip{font-size:12px;padding:4px 8px;border-radius:99px;background:#121a2a;border:1px solid var(--ln);cursor:pointer}
+.chip:hover{border-color:var(--sun)}
+.tg{display:flex;align-items:center;gap:6px;font-size:12.5px;color:var(--ink);cursor:pointer}
+.tg input{accent-color:var(--ice);width:16px;height:16px}
+.note{font-size:11.5px;color:var(--mut);margin:4px 0 0}
+kbd{font-family:"IBM Plex Mono";font-size:11px;background:#1a2336;border:1px solid var(--ln);border-radius:4px;padding:0 4px}
+</style>
+<aside id="L" class="pn">
+  <h1>Güneş Sistemi Laboratuvarı</h1>
+  <p class="sub">N-cisim fiziği · birimler: AU, yıl, M☉ · G = 4π²</p>
+
+  <details open><summary>Zaman</summary>
+    <div class="row"><label>Simülasyon hızı K(t)</label><span class="val" id="kVal"></span></div>
+    <input type="range" id="kS" min="0" max="100" value="45">
+    <div class="grid3" style="margin-top:6px">
+      <button class="btn" id="bPause">Duraklat</button>
+      <button class="btn" id="bDay">1 gün/sn</button>
+      <button class="btn" id="bYear">1 yıl/sn</button>
+    </div>
+    <p class="note">Δt<sub>sim</sub> = K(t) · Δt<sub>sistem</sub> — fizik, sabit adım h ile ilerler.</p>
+  </details>
+
+  <details open><summary>Fizik çekirdeği</summary>
+    <div class="grid2" style="margin:6px 0">
+      <button class="btn on" id="mN">N-cisim</button>
+      <button class="btn" id="mK">Kepler (analitik)</button>
+    </div>
+    <div class="row"><label>Sayısal integratör</label></div>
+    <select id="selM">
+      <option value="euler">Açık Euler (1. derece)</option>
+      <option value="verlet">Hız-Verlet (2. derece, simplektik)</option>
+      <option value="rk4" selected>Runge-Kutta 4 (4. derece)</option>
+    </select>
+    <div class="row"><label>Zaman adımı h</label></div>
+    <select id="selH">
+      <option value="0.004">h = 1/250 yıl (1,46 gün)</option>
+      <option value="0.001">h = 1/1000 yıl (8,8 saat)</option>
+      <option value="0.0005" selected>h = 1/2000 yıl (4,4 saat)</option>
+      <option value="0.000125">h = 1/8000 yıl (1,1 saat)</option>
+    </select>
+    <div class="row"><label>Güneş kütlesi</label><span class="val" id="msVal">1,00 M☉</span></div>
+    <input type="range" id="msS" min="0.1" max="3" step="0.01" value="1">
+    <div class="grid2" style="margin-top:6px">
+      <button class="btn" id="bMs1">Kütle = 1 M☉</button>
+      <button class="btn" id="bReset">Sistemi sıfırla</button>
+    </div>
+  </details>
+
+  <details open><summary>Sapan (sandbox)</summary>
+    <button class="btn big" id="bSling">Sapan modu: kapalı</button>
+    <div class="row"><label>Fırlatılacak cisim</label></div>
+    <select id="selL">
+      <option value="0">Göktaşı (10⁻¹² M☉)</option>
+      <option value="1">Ay kütlesinde cisim</option>
+      <option value="2" selected>Dünya kütlesinde gezegen</option>
+      <option value="3">Jüpiter kütlesinde dev</option>
+      <option value="4">Kahverengi cüce (0,05 M☉)</option>
+    </select>
+    <p class="note">Ekliptik düzlemde tıklayıp geriye çek, bırak. Kesikli çizgi RK4 ile hesaplanan tahmini yörünge.</p>
+  </details>
+
+  <details open><summary>Görünüm</summary>
+    <div class="grid2" style="margin:6px 0">
+      <button class="btn" id="bOrtho">Ortografik</button>
+      <button class="btn" id="bDebug">Debug modu</button>
+    </div>
+    <div class="grid2">
+      <label class="tg"><input type="checkbox" id="cTrail" checked>İzler</label>
+      <label class="tg"><input type="checkbox" id="cEll" checked>Kepler elipsleri</label>
+      <label class="tg"><input type="checkbox" id="cAst" checked>Asteroit kuşağı</label>
+      <label class="tg"><input type="checkbox" id="cLbl" checked>Etiketler</label>
+      <label class="tg"><input type="checkbox" id="cBloom" checked>Bloom</label>
+    </div>
+    <div class="row"><label>Odaklan</label></div>
+    <div class="chips" id="chips"></div>
+  </details>
+
+  <details open><summary>Analiz</summary>
+    <button class="btn big" id="bCmp">Integratörleri karşılaştır (hata analizi)</button>
+    <button class="btn big" id="bReplay">Tekrar oynat (determinizm testi)</button>
+    <p class="note" id="recNote">Kayıt: 0 olay</p>
+  </details>
+
+  <details><summary>Kısayollar</summary>
+    <p class="note"><kbd>Boşluk</kbd> duraklat · <kbd>S</kbd> sapan · <kbd>O</kbd> ortografik · <kbd>D</kbd> debug · <kbd>R</kbd> sıfırla · <kbd>0</kbd>–<kbd>9</kbd> odak · <kbd>Esc</kbd> takibi bırak</p>
+  </details>
+</aside>
+
+<style>
+#E{left:12px;bottom:12px;width:300px;height:154px;padding:10px 12px}
+#E h3{font-size:13px;display:flex;justify-content:space-between;color:#cfe3ff}
+#E h3 span{font-family:"IBM Plex Mono";font-weight:400;font-size:11.5px;color:var(--ice)}
+#E .fig{position:absolute;left:10px;right:10px;top:32px;bottom:8px}
+#E canvas{width:100%;height:100%;display:block}
+#T{top:12px;left:50%;transform:translateX(-50%);padding:6px 14px;font-family:"IBM Plex Mono";font-size:12px;color:var(--mut);white-space:nowrap;display:flex;gap:14px}
+#T b{color:var(--ink);font-weight:500}
+#toast{position:fixed;top:54px;left:50%;transform:translateX(-50%);background:#2b1a0b;border:1px solid var(--sun);color:#ffd9a0;padding:7px 14px;border-radius:10px;font-size:13px;opacity:0;transition:opacity .3s;pointer-events:none}
+</style>
+<section id="E" class="pn">
+  <h3>Bağıl enerji hatası |ΔE/E₀| <span id="eVal">—</span></h3>
+  <div class="fig"><canvas id="eC"></canvas></div>
+</section>
+<div id="T" class="pn"><span>t = <b id="tT">0.000</b> yıl</span><span>adım/kare <b id="tS">0</b></span><span>çift testi/kare <b id="tP">0</b></span><span><b id="tF">60</b> fps</span></div>
+<div id="toast"></div>
+
+<style>
+#R{top:12px;right:12px;width:340px;max-height:calc(100% - 24px);overflow:auto;padding:14px}
+#R h2{font-size:22px;line-height:1.1}
+#R .typ{color:var(--mut);font-size:12.5px;margin:2px 0 8px}
+#R .info{font-size:13px;color:#c7d3e6;margin:0 0 10px}
+#R h4{font-family:"Chakra Petch";font-weight:600;font-size:13px;color:var(--sun);margin:12px 0 5px}
+.kv{display:grid;grid-template-columns:1fr auto;gap:2px 10px;font-size:12.5px}
+.kv span:nth-child(odd){color:var(--mut)}.kv span:nth-child(even){font-family:"IBM Plex Mono";color:var(--ink);text-align:right}
+.mat{border-collapse:collapse;font-size:11px;width:100%;table-layout:fixed}
+.mat td{padding:1px 3px;text-align:right;color:#bfe9ff;border-left:1px solid var(--ln)}
+.mat td:first-child{border-left:2px solid var(--ice)}.mat td:last-child{border-right:2px solid var(--ice)}
+.nr{font-family:"IBM Plex Mono";font-size:11.5px;color:#c7d3e6}
+.nr div{display:flex;justify-content:space-between}
+.empty{color:var(--mut);font-size:13px}
+.x{float:right;background:none;border:0;color:var(--mut);cursor:pointer;font-size:18px;line-height:1}
+</style>
+<aside id="R" class="pn"><p class="empty">Bir gök cismine tıkla ya da soldan odaklan: kamera yumuşak geçişle kilitlenir, burada yörünge elemanları, Euler açıları, dönüşüm matrisleri ve Newton-Raphson iterasyonları görünür.</p></aside>
+
+<style>
+#C{position:fixed;inset:0;background:rgba(2,4,9,.72);display:none;align-items:center;justify-content:center;z-index:10;padding:16px}
+#C .box{position:relative;width:min(980px,100%);max-height:100%;overflow:auto;padding:18px 20px}
+#C h2{font-size:22px}#C p{color:#c7d3e6;margin:6px 0}
+.cg{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px;margin-top:10px}
+.cg .fig{position:relative;height:300px;background:#060a13;border:1px solid var(--ln);border-radius:10px}
+.cg canvas{position:absolute;inset:0;width:100%;height:100%}
+.cg h3{font-size:14px;margin:0 0 6px;color:#cfe3ff}
+#cSum{font-size:13px}
+@media (max-width:760px){.cg{grid-template-columns:1fr}}
+</style>
+<div id="C"><div class="box pn" style="position:relative">
+  <button class="x" id="cX" aria-label="Kapat">×</button>
+  <h2>Integratör karşılaştırması</h2>
+  <p>Aynı başlangıç koşullarıyla üç yöntem arka planda çalıştırılır. Sol: 10 yıl boyunca enerji korunumu (tüm sistem + Ay). Sağ: Güneş–Dünya–Jüpiter–Satürn sisteminde 2 yıl sonundaki konum hatasının h ile değişimi; log–log eğimi yöntemin mertebesini verir.</p>
+  <p id="cStat" class="mono" style="color:var(--yel)">Hesaplanıyor…</p>
+  <div class="cg">
+    <div><h3>Enerji hatası – zaman (h = seçili adım)</h3><div class="fig"><canvas id="cA"></canvas></div></div>
+    <div><h3>Kesme hatası mertebesi: hata ∝ hᵖ</h3><div class="fig"><canvas id="cB"></canvas></div></div>
+  </div>
+  <div id="cSum"></div>
+</div></div>
+
+<style>
+.lbl{position:fixed;left:0;top:0;font-size:11.5px;color:#dbe6f7;pointer-events:none;white-space:nowrap;text-shadow:0 1px 3px #000;transform:translate(-50%,-150%);font-family:"Chakra Petch"}
+.lbl.sel{color:var(--sun)}
+#tip{position:fixed;pointer-events:none;font-family:"IBM Plex Mono";font-size:11.5px;background:rgba(10,14,24,.9);border:1px solid var(--sun);border-radius:8px;padding:4px 8px;display:none;white-space:nowrap}
+#load{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;color:var(--mut);font-family:"Chakra Petch";font-size:16px}
+@media (max-width:760px){#L{width:calc(100% - 24px);max-height:42%}#E{display:none}#R{top:auto;bottom:12px;left:12px;right:12px;width:auto;max-height:40%}#T{top:auto;bottom:calc(42% + 22px);font-size:11px}}
+</style>
+<div id="labels"></div><div id="tip"></div>
+<div id="load">Uzay hazırlanıyor…</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/shaders/CopyShader.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/shaders/LuminosityHighPassShader.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/EffectComposer.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/RenderPass.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/ShaderPass.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/UnrealBloomPass.js"></script>
+<script>
+{
+/* =====================================================================
+   1) SABİTLER VE GÖK CİSMİ VERİLERİ (J2000 yaklaşık yörünge elemanları)
+   el = [a (AU), e, i (°), Ω (°), ϖ (°), L (°)]
+   ===================================================================== */
+const $ = id => document.getElementById(id);
+const G = 4 * Math.PI * Math.PI, DIST = 20, MOON_EX = 40, KMS = 4.74047, DEG = Math.PI / 180, CAP = 64;
+const DEFS = [
+  {key:'sun',name:'Güneş',m:1,r:3,col:0xffaa33,tilt:7.25,rot:25.4,type:'Yıldız (G2V)',info:'Sistemdeki kütlenin %99,86\'sı Güneş\'te. Kütlesini soldan değiştirip yörüngelerin nasıl bozulduğunu izleyebilirsin.'},
+  {key:'mercury',name:'Merkür',m:1.6601e-7,r:.35,col:0x9a948c,el:[0.38710,0.20563,7.005,48.331,77.456,252.251],tilt:.03,rot:58.65,type:'Kayaç gezegen',info:'Yörüngesi en basık gezegen (e ≈ 0,21). Günberisinin kayması genel göreliliğin ilk testlerinden biriydi.'},
+  {key:'venus',name:'Venüs',m:2.4478e-6,r:.6,col:0xe6cf9c,el:[0.72333,0.00677,3.395,76.680,131.533,181.980],tilt:177.4,rot:-243,type:'Kayaç gezegen',info:'Ters yönde ve çok yavaş döner; bir günü (243 gün) yılından (225 gün) uzundur.'},
+  {key:'earth',name:'Dünya',m:3.0035e-6,r:.65,col:0x3a7bd5,el:[1.00000,0.01671,0.0,-11.26,102.947,100.464],tilt:23.44,rot:.9973,type:'Kayaç gezegen',info:'Ekseni 23,4° eğik; mevsimlerin nedeni bu. Gece tarafındaki şehir ışıkları ve atmosfer özel shader ile çiziliyor.'},
+  {key:'moon',name:'Ay',m:3.694e-8,r:.2,col:0xbdbdbd,parent:'earth',el:[0.0025696,0.0549,5.145,125.08,83.23,200],tilt:6.7,rot:27.32,type:'Doğal uydu',info:'Görselde Dünya\'ya uzaklığı 40 kat büyütüldü; fizikte gerçek mesafe (0,00257 AU) kullanılıyor.'},
+  {key:'mars',name:'Mars',m:3.2272e-7,r:.45,col:0xc1502e,el:[1.52368,0.09340,1.850,49.558,336.041,355.453],tilt:25.19,rot:1.026,type:'Kayaç gezegen',info:'Ekseni Dünya\'ya benzer şekilde ~25° eğik; bir günü 24,6 saat.'},
+  {key:'jupiter',name:'Jüpiter',m:9.5479e-4,r:1.8,col:0xd2b48c,el:[5.20260,0.04849,1.303,100.464,14.331,34.351],tilt:3.13,rot:.4135,type:'Gaz devi',info:'Kütlesi diğer tüm gezegenlerin toplamının ~2,5 katı. Asteroit kuşağındaki Kirkwood boşluklarının nedeni.'},
+  {key:'saturn',name:'Satürn',m:2.8588e-4,r:1.5,col:0xe3cf9a,el:[9.5549,0.05551,2.489,113.666,93.057,50.077],tilt:26.73,rot:.444,type:'Gaz devi',info:'Ortalama yoğunluğu sudan düşük tek gezegen; halkaları buz ve kaya parçalarından oluşur.'},
+  {key:'uranus',name:'Uranüs',m:4.3662e-5,r:1.0,col:0x9fe3e8,el:[19.2184,0.04630,0.773,74.006,173.005,314.055],tilt:97.77,rot:-.718,type:'Buz devi',info:'Ekseni ~98° eğik; neredeyse yan yatmış halde döner.'},
+  {key:'neptune',name:'Neptün',m:5.1514e-5,r:1.0,col:0x4166f5,el:[30.1104,0.00899,1.770,131.784,48.124,304.349],tilt:28.32,rot:.671,type:'Buz devi',info:'Varlığı, Uranüs\'ün yörüngesindeki sapmalardan hesaplanarak 1846\'da bulundu.'}
+];
+const LAUNCH = [
+  {name:'Göktaşı',m:1e-12,r:.15,col:0xd0c0a0},
+  {name:'Ay-kütleli cisim',m:3.7e-8,r:.22,col:0xb0b0b0},
+  {name:'Gezegen',m:3e-6,r:.6,col:0x5fe0a0},
+  {name:'Dev gezegen',m:9.5e-4,r:1.6,col:0xff8fb0},
+  {name:'Kahverengi cüce',m:.05,r:2.0,col:0xc0503a}
+];
+
+/* =====================================================================
+   2) KEPLER DENKLEMİ — NEWTON-RAPHSON  (M = E − e·sinE)
+   ===================================================================== */
+function wrapPi(M){ return ((M + Math.PI) % (2*Math.PI) + 2*Math.PI) % (2*Math.PI) - Math.PI; }
+function kepler(M, e, trace){
+  M = wrapPi(M);
+  let E = e < .8 ? M : Math.PI * Math.sign(M || 1), k = 0;
+  for (; k < 30; k++){
+    const f = E - e*Math.sin(E) - M;
+    if (trace) trace.push({E, f});
+    const d = f / (1 - e*Math.cos(E));
+    E -= d;
+    if (Math.abs(d) < 1e-15) break;
+  }
+  if (trace) trace.push({E, f: E - e*Math.sin(E) - M});
+  return {E, it: k + 1, M};
+}
+function bisectCount(M, e){ // karşılaştırma için: aynı tolerans ikiye bölme ile kaç adım?
+  M = wrapPi(M); let lo = M - e - 1e-9, hi = M + e + 1e-9, n = 0;
+  while (hi - lo > 1e-12 && n < 200){ const mid = (lo+hi)/2; if (mid - e*Math.sin(mid) - M > 0) hi = mid; else lo = mid; n++; }
+  return n;
+}
+// 3-1-3 Euler dönüşümü: R = Rz(Ω)·Rx(i)·Rz(ω)  (yörünge düzlemi → ekliptik)
+function rot313(O, I, w){
+  const cO=Math.cos(O),sO=Math.sin(O),cI=Math.cos(I),sI=Math.sin(I),cw=Math.cos(w),sw=Math.sin(w);
+  return [cO*cw-sO*sw*cI, -cO*sw-sO*cw*cI, sO*sI,
+          sO*cw+cO*sw*cI, -sO*sw+cO*cw*cI, -cO*sI,
+          sw*sI,          cw*sI,           cI];
+}
+const mul3 = (R,x,y) => [R[0]*x+R[1]*y, R[3]*x+R[4]*y, R[6]*x+R[7]*y];
+const M0 = el => (el[5]-el[4]) * DEG;
+function elemState(el, mu, M, trace){
+  const [a,e,i,O,wb] = el, R = rot313(O*DEG, i*DEG, (wb-O)*DEG);
+  const k = kepler(M, e, trace), cE = Math.cos(k.E), sE = Math.sin(k.E), q = Math.sqrt(1-e*e);
+  const r = a*(1-e*cE), s = Math.sqrt(mu*a)/r;
+  return {p: mul3(R, a*(cE-e), a*q*sE), v: mul3(R, -s*sE, s*q*cE), it: k.it};
+}
+
+/* =====================================================================
+   3) N-CİSİM SİSTEMİ — düz Float64Array dizileri
+   ===================================================================== */
+const newSys = () => ({n:0, p:new Float64Array(CAP*3), v:new Float64Array(CAP*3), m:new Float64Array(CAP), r:new Float64Array(CAP), g:new Int8Array(CAP)});
+function addBody(S, p, v, m, r, g){ const i = S.n++; S.p.set(p, 3*i); S.v.set(v, 3*i); S.m[i]=m; S.r[i]=r; S.g[i]=g||0; return i; }
+function removeAt(S, k){
+  for (let i = k; i < S.n-1; i++){ for (let c=0;c<3;c++){ S.p[3*i+c]=S.p[3*i+3+c]; S.v[3*i+c]=S.v[3*i+3+c]; } S.m[i]=S.m[i+1]; S.r[i]=S.r[i+1]; S.g[i]=S.g[i+1]; }
+  S.n--;
+}
+function copySys(A, B){ B.n=A.n; B.p.set(A.p); B.v.set(A.v); B.m.set(A.m); B.r.set(A.r); B.g.set(A.g); return B; }
+
+function initSystem(S, opt){
+  const ms = opt.msun ?? 1, list = DEFS.filter(d => (opt.moon || d.key!=='moon') && (!opt.only || opt.only.includes(d.key)));
+  const has = k => list.some(d => d.key===k), st = {};
+  const moon = DEFS[4], earth = DEFS[3];
+  for (const d of list){
+    if (d.key==='sun') st.sun = {p:[0,0,0], v:[0,0,0]};
+    else if (d.key!=='moon'){
+      const extra = (d.key==='earth' && has('moon')) ? moon.m : 0;
+      st[d.key] = elemState(d.el, G*(ms+d.m+extra), M0(d.el));
+    }
+  }
+  if (has('moon') && has('earth')){ // Dünya-Ay ağırlık merkezinden ayrıştırma
+    const emb = st.earth, mt = earth.m+moon.m, rel = elemState(moon.el, G*mt, M0(moon.el)), fe = moon.m/mt, fm = earth.m/mt;
+    st.earth = {p: emb.p.map((x,c)=>x-fe*rel.p[c]), v: emb.v.map((x,c)=>x-fe*rel.v[c])};
+    st.moon  = {p: emb.p.map((x,c)=>x+fm*rel.p[c]), v: emb.v.map((x,c)=>x+fm*rel.v[c])};
+  }
+  S.n = 0;
+  for (const d of list){
+    const m = d.key==='sun' ? ms : d.m, r = d.key==='moon' ? 5e-4 : d.r/DIST, g = (d.key==='earth'||d.key==='moon') ? 1 : 0;
+    addBody(S, st[d.key].p, st[d.key].v, m, r, g);
+  }
+  // kütle merkezi çerçevesine geç (toplam momentum = 0)
+  let Mt=0; const cp=[0,0,0], cv=[0,0,0];
+  for (let i=0;i<S.n;i++){ Mt+=S.m[i]; for(let c=0;c<3;c++){ cp[c]+=S.m[i]*S.p[3*i+c]; cv[c]+=S.m[i]*S.v[3*i+c]; } }
+  for (let i=0;i<S.n;i++) for(let c=0;c<3;c++){ S.p[3*i+c]-=cp[c]/Mt; S.v[3*i+c]-=cv[c]/Mt; }
+  return list;
+}
+
+const A1=new Float64Array(CAP*3),A2=new Float64Array(CAP*3),A3=new Float64Array(CAP*3),A4=new Float64Array(CAP*3),PT=new Float64Array(CAP*3),V1=new Float64Array(CAP*3),V2=new Float64Array(CAP*3),V3=new Float64Array(CAP*3);
+function accel(S, p, a){
+  const n=S.n, m=S.m; a.fill(0, 0, 3*n);
+  for (let i=0;i<n;i++){
+    const xi=p[3*i], yi=p[3*i+1], zi=p[3*i+2];
+    for (let j=i+1;j<n;j++){
+      const dx=p[3*j]-xi, dy=p[3*j+1]-yi, dz=p[3*j+2]-zi, r2=dx*dx+dy*dy+dz*dz+1e-14, inv=G/(r2*Math.sqrt(r2)), fi=m[j]*inv, fj=m[i]*inv;
+      a[3*i]+=dx*fi; a[3*i+1]+=dy*fi; a[3*i+2]+=dz*fi; a[3*j]-=dx*fj; a[3*j+1]-=dy*fj; a[3*j+2]-=dz*fj;
+    }
+  }
+}
+const STEP = {
+  euler(S,h){ const n3=3*S.n,p=S.p,v=S.v; accel(S,p,A1); for(let i=0;i<n3;i++){ p[i]+=h*v[i]; v[i]+=h*A1[i]; } },
+  verlet(S,h){ const n3=3*S.n,p=S.p,v=S.v; accel(S,p,A1); for(let i=0;i<n3;i++) p[i]+=h*v[i]+.5*h*h*A1[i]; accel(S,p,A2); for(let i=0;i<n3;i++) v[i]+=.5*h*(A1[i]+A2[i]); },
+  rk4(S,h){
+    const n3=3*S.n,p=S.p,v=S.v,h2=.5*h;
+    accel(S,p,A1); for(let i=0;i<n3;i++){ PT[i]=p[i]+h2*v[i];  V1[i]=v[i]+h2*A1[i]; }
+    accel(S,PT,A2); for(let i=0;i<n3;i++){ PT[i]=p[i]+h2*V1[i]; V2[i]=v[i]+h2*A2[i]; }
+    accel(S,PT,A3); for(let i=0;i<n3;i++){ PT[i]=p[i]+h*V2[i];  V3[i]=v[i]+h*A3[i]; }
+    accel(S,PT,A4);
+    for(let i=0;i<n3;i++){ p[i]+=h/6*(v[i]+2*V1[i]+2*V2[i]+V3[i]); v[i]+=h/6*(A1[i]+2*A2[i]+2*A3[i]+A4[i]); }
+  }
+};
+function energy(S){
+  let K=0,U=0; const p=S.p,v=S.v,m=S.m,n=S.n;
+  for (let i=0;i<n;i++){
+    K+=.5*m[i]*(v[3*i]**2+v[3*i+1]**2+v[3*i+2]**2);
+    for (let j=i+1;j<n;j++) U-=G*m[i]*m[j]/Math.hypot(p[3*j]-p[3*i],p[3*j+1]-p[3*i+1],p[3*j+2]-p[3*i+2]);
+  }
+  return K+U;
+}
+function findCollision(S){ // küre–küre çarpışma testi
+  const p=S.p,n=S.n;
+  for (let i=0;i<n;i++) for (let j=i+1;j<n;j++){
+    if (S.g[i] && S.g[i]===S.g[j]) continue;
+    const dx=p[3*j]-p[3*i],dy=p[3*j+1]-p[3*i+1],dz=p[3*j+2]-p[3*i+2],R=S.r[i]+S.r[j];
+    if (dx*dx+dy*dy+dz*dz < R*R) return [i,j];
+  }
+  return null;
+}
+function mergePair(S,i,j){ // tam esnek olmayan çarpışma: momentum korunur
+  const keep = S.m[i]>=S.m[j]?i:j, gone = keep===i?j:i, mk=S.m[keep], mg=S.m[gone], M=mk+mg, pos=[0,0,0];
+  for (let c=0;c<3;c++){
+    pos[c]=S.p[3*gone+c];
+    S.p[3*keep+c]=(mk*S.p[3*keep+c]+mg*S.p[3*gone+c])/M;
+    S.v[3*keep+c]=(mk*S.v[3*keep+c]+mg*S.v[3*gone+c])/M;
+  }
+  S.m[keep]=M; if (keep!==0) S.r[keep]=Math.cbrt(S.r[keep]**3+S.r[gone]**3); if (S.g[gone]) S.g[keep]=S.g[keep]||0;
+  removeAt(S,gone);
+  return {keep: gone<keep?keep-1:keep, keepOld: keep, gone, pos};
+}
+
+/* =====================================================================
+   4) THREE.JS SAHNESİ, KAMERALAR, POST-PROCESS
+   ===================================================================== */
+$('load').remove();
+const canvas = $('gl');
+const renderer = new THREE.WebGLRenderer({canvas, antialias:true});
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setSize(innerWidth, innerHeight, false);
+const scene = new THREE.Scene();
+const pCam = new THREE.PerspectiveCamera(55, innerWidth/innerHeight, .05, 8000);
+pCam.position.set(55, 48, 85);
+const OH = 45;
+const oCam = new THREE.OrthographicCamera(-OH*innerWidth/innerHeight, OH*innerWidth/innerHeight, OH, -OH, .1, 6000);
+oCam.position.set(0, 2000, 0); oCam.up.set(0,0,-1); oCam.lookAt(0,0,0);
+const pCtl = new THREE.OrbitControls(pCam, canvas); pCtl.enableDamping = true; pCtl.dampingFactor = .08; pCtl.maxDistance = 2500;
+const oCtl = new THREE.OrbitControls(oCam, canvas); oCtl.enableRotate = false; oCtl.screenSpacePanning = true; oCtl.enabled = false; oCtl.mouseButtons = {LEFT:THREE.MOUSE.PAN, MIDDLE:THREE.MOUSE.DOLLY, RIGHT:THREE.MOUSE.PAN};
+let cam = pCam, ctl = pCtl, ortho = false;
+
+const composer = new THREE.EffectComposer(renderer);
+const rPass = new THREE.RenderPass(scene, cam);
+const bloom = new THREE.UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 1.15, .55, .82);
+composer.addPass(rPass); composer.addPass(bloom);
+
+scene.add(new THREE.AmbientLight(0xffffff, .07));
+const sunLight = new THREE.PointLight(0xfff1dd, 1.7, 0, 0);
+scene.add(sunLight);
+
+// yıldız alanı
+{
+  const N=5000, pos=new Float32Array(N*3), col=new Float32Array(N*3);
+  for (let i=0;i<N;i++){
+    const u=Math.random()*2-1, t=Math.random()*Math.PI*2, s=Math.sqrt(1-u*u), R=3000;
+    pos.set([R*s*Math.cos(t), R*u, R*s*Math.sin(t)], 3*i);
+    const w=.55+Math.random()*.45, tint=Math.random();
+    col.set(tint<.15?[w,w*.8,w*.6]:tint<.3?[w*.75,w*.85,w]:[w,w,w], 3*i);
+  }
+  const g=new THREE.BufferGeometry(); g.setAttribute('position',new THREE.BufferAttribute(pos,3)); g.setAttribute('color',new THREE.BufferAttribute(col,3));
+  scene.add(new THREE.Points(g, new THREE.PointsMaterial({size:1.4, sizeAttenuation:false, vertexColors:true})));
+}
+
+/* --- GLSL: simplex noise (Ashima Arts, MIT) + fbm --- */
+const NOISE = `
+vec3 mod289(vec3 x){return x-floor(x*(1.0/289.0))*289.0;}
+vec4 mod289(vec4 x){return x-floor(x*(1.0/289.0))*289.0;}
+vec4 permute(vec4 x){return mod289(((x*34.0)+1.0)*x);}
+vec4 taylorInvSqrt(vec4 r){return 1.79284291400159-0.85373472095314*r;}
+float snoise(vec3 v){
+ const vec2 C=vec2(1.0/6.0,1.0/3.0); const vec4 D=vec4(0.0,0.5,1.0,2.0);
+ vec3 i=floor(v+dot(v,C.yyy)); vec3 x0=v-i+dot(i,C.xxx);
+ vec3 g=step(x0.yzx,x0.xyz); vec3 l=1.0-g; vec3 i1=min(g.xyz,l.zxy); vec3 i2=max(g.xyz,l.zxy);
+ vec3 x1=x0-i1+C.xxx; vec3 x2=x0-i2+C.yyy; vec3 x3=x0-D.yyy;
+ i=mod289(i);
+ vec4 p=permute(permute(permute(i.z+vec4(0.0,i1.z,i2.z,1.0))+i.y+vec4(0.0,i1.y,i2.y,1.0))+i.x+vec4(0.0,i1.x,i2.x,1.0));
+ float n_=0.142857142857; vec3 ns=n_*D.wyz-D.xzx;
+ vec4 j=p-49.0*floor(p*ns.z*ns.z);
+ vec4 x_=floor(j*ns.z); vec4 y_=floor(j-7.0*x_);
+ vec4 x=x_*ns.x+ns.yyyy; vec4 y=y_*ns.x+ns.yyyy; vec4 h=1.0-abs(x)-abs(y);
+ vec4 b0=vec4(x.xy,y.xy); vec4 b1=vec4(x.zw,y.zw);
+ vec4 s0=floor(b0)*2.0+1.0; vec4 s1=floor(b1)*2.0+1.0; vec4 sh=-step(h,vec4(0.0));
+ vec4 a0=b0.xzyw+s0.xzyw*sh.xxyy; vec4 a1=b1.xzyw+s1.xzyw*sh.zzww;
+ vec3 p0=vec3(a0.xy,h.x); vec3 p1=vec3(a0.zw,h.y); vec3 p2=vec3(a1.xy,h.z); vec3 p3=vec3(a1.zw,h.w);
+ vec4 norm=taylorInvSqrt(vec4(dot(p0,p0),dot(p1,p1),dot(p2,p2),dot(p3,p3)));
+ p0*=norm.x;p1*=norm.y;p2*=norm.z;p3*=norm.w;
+ vec4 m=max(0.6-vec4(dot(x0,x0),dot(x1,x1),dot(x2,x2),dot(x3,x3)),0.0); m=m*m;
+ return 42.0*dot(m*m,vec4(dot(p0,x0),dot(p1,x1),dot(p2,x2),dot(p3,x3)));
+}
+float fbm(vec3 p){float f=0.0,a=0.5;for(int i=0;i<5;i++){f+=a*snoise(p);p*=2.03;a*=0.5;}return f;}
+`;
+const VERT = `varying vec3 vN; varying vec3 vP; varying vec3 vO;
+void main(){ vO=position; vN=normalize(mat3(modelMatrix)*normal); vec4 w=modelMatrix*vec4(position,1.0); vP=w.xyz; gl_Position=projectionMatrix*viewMatrix*w; }`;
+const sunU = {time:{value:0}}, earthU = {time:{value:0}, sunPos:{value:new THREE.Vector3()}};
+const sunMat = new THREE.ShaderMaterial({uniforms:sunU, vertexShader:VERT, fragmentShader:`uniform float time; varying vec3 vN; varying vec3 vP; varying vec3 vO;
+${NOISE}
+void main(){ vec3 q=normalize(vO);
+ float n1=fbm(q*2.6+vec3(0.0,time*0.05,time*0.02)); float n2=snoise(q*22.0+vec3(time*0.25));
+ float t=clamp(0.55+0.45*n1+0.12*n2,0.0,1.0);
+ vec3 c=mix(vec3(1.0,0.32,0.04),vec3(1.0,0.86,0.5),t);
+ c+=vec3(1.0,0.6,0.2)*smoothstep(0.45,0.8,n1)*0.6;
+ float mu=max(dot(normalize(vN),normalize(cameraPosition-vP)),0.0);
+ c*=0.5+0.5*pow(mu,0.45);
+ gl_FragColor=vec4(c*1.9,1.0);}`});
+const earthMat = new THREE.ShaderMaterial({uniforms:earthU, vertexShader:VERT, fragmentShader:`uniform float time; uniform vec3 sunPos; varying vec3 vN; varying vec3 vP; varying vec3 vO;
+${NOISE}
+void main(){ vec3 n=normalize(vN); vec3 L=normalize(sunPos-vP); vec3 V=normalize(cameraPosition-vP); float ndl=dot(n,L);
+ vec3 q=normalize(vO); float h=fbm(q*2.1)+0.12*snoise(q*9.0);
+ float land=smoothstep(0.03,0.07,h);
+ vec3 ocean=mix(vec3(0.01,0.05,0.16),vec3(0.04,0.2,0.42),smoothstep(-0.45,0.03,h));
+ vec3 ground=mix(vec3(0.13,0.32,0.1),vec3(0.52,0.42,0.26),smoothstep(0.12,0.38,h));
+ vec3 col=mix(ocean,ground,land);
+ float ice=smoothstep(0.8,0.88,abs(q.y)+0.05*snoise(q*6.0)); col=mix(col,vec3(0.92,0.95,1.0),ice);
+ float cl=smoothstep(0.12,0.55,fbm(q*3.3+vec3(time*0.015,0.0,time*0.01)));
+ col=mix(col,vec3(1.0),cl*0.6);
+ float day=smoothstep(-0.12,0.22,ndl);
+ vec3 Hh=normalize(L+V); float spec=pow(max(dot(n,Hh),0.0),48.0)*(1.0-land)*(1.0-cl)*0.55;
+ vec3 lit=col*(0.03+1.05*max(ndl,0.0))+vec3(1.0,0.95,0.85)*spec*day;
+ float city=land*(1.0-ice)*smoothstep(0.62,0.85,snoise(q*46.0)*0.5+0.5)*smoothstep(0.45,0.7,snoise(q*7.0+3.1)*0.5+0.5)*(1.0-cl*0.85);
+ vec3 night=col*0.015+vec3(1.0,0.72,0.35)*city*1.3;
+ gl_FragColor=vec4(mix(night,lit,day),1.0);}`});
+const atmoMat = new THREE.ShaderMaterial({uniforms:earthU, vertexShader:VERT, transparent:true, depthWrite:false, blending:THREE.AdditiveBlending, fragmentShader:`uniform vec3 sunPos; varying vec3 vN; varying vec3 vP; varying vec3 vO;
+void main(){ vec3 n=normalize(vN); vec3 V=normalize(cameraPosition-vP); float rim=pow(1.0-abs(dot(n,V)),2.6);
+ float s=smoothstep(-0.35,0.45,dot(n,normalize(sunPos-vP))); vec3 c=vec3(0.35,0.66,1.0)*rim*s*1.5; gl_FragColor=vec4(c,clamp(rim*s,0.0,1.0)); }`});
+
+/* --- prosedürel dokular (harici dosya yok) --- */
+function rng(seed){ return () => { seed|=0; seed=seed+0x6D2B79F5|0; let t=Math.imul(seed^seed>>>15,1|seed); t=t+Math.imul(t^t>>>7,61|t)^t; return ((t^t>>>14)>>>0)/4294967296; }; }
+function bandTex(cols, seed, turb){
+  const c=document.createElement('canvas'); c.width=512; c.height=256; const x=c.getContext('2d'), R=rng(seed);
+  const ph=[R()*6,R()*6,R()*6];
+  for (let y=0;y<256;y++){
+    const v=y/256, t=.5+.5*Math.sin(v*40+ph[0]+Math.sin(v*9+ph[1])*2)*.6+.2*Math.sin(v*97+ph[2]);
+    const i=Math.max(0,Math.min(cols.length-1.001,t*(cols.length-1))), a=cols[Math.floor(i)], b=cols[Math.ceil(i)], f=i%1;
+    x.fillStyle=`rgb(${a.map((q,k)=>Math.round(q+(b[k]-q)*f)).join(',')})`; x.fillRect(0,y,512,1);
+  }
+  for (let k=0;k<turb;k++){ x.fillStyle=`rgba(255,255,255,${R()*.06})`; x.beginPath(); x.ellipse(R()*512,R()*256,10+R()*40,2+R()*5,0,0,7); x.fill(); }
+  const t=new THREE.CanvasTexture(c); return t;
+}
+function rockTex(base, seed){
+  const c=document.createElement('canvas'); c.width=512; c.height=256; const x=c.getContext('2d'), R=rng(seed);
+  x.fillStyle=base; x.fillRect(0,0,512,256);
+  for (let k=0;k<900;k++){ const s=R(); x.fillStyle=s<.5?`rgba(0,0,0,${R()*.18})`:`rgba(255,255,255,${R()*.1})`; x.beginPath(); x.arc(R()*512,R()*256,1+R()*R()*14,0,7); x.fill(); }
+  return new THREE.CanvasTexture(c);
+}
+function ringTex(){
+  const c=document.createElement('canvas'); c.width=512; c.height=4; const x=c.getContext('2d'), R=rng(7);
+  for (let i=0;i<512;i++){ const t=i/512, gap=(t>.6&&t<.66)?.08:1, a=(.35+.5*R())*gap*Math.min(1,t*6)*Math.min(1,(1-t)*8); x.fillStyle=`rgba(${215+R()*30|0},${195+R()*30|0},${160+R()*30|0},${a})`; x.fillRect(i,0,1,4); }
+  return new THREE.CanvasTexture(c);
+}
+const TEX = {
+  mercury: rockTex('#8d8781',1), venus: bandTex([[214,180,120],[236,212,160],[200,160,100]],2,30), mars: rockTex('#b5532f',3), moon: rockTex('#a9a9a9',4),
+  jupiter: bandTex([[150,110,80],[225,200,165],[190,140,95],[245,230,205]],5,120), saturn: bandTex([[200,175,120],[235,215,170],[215,190,140]],6,40),
+  uranus: bandTex([[150,220,225],[170,232,236]],8,10), neptune: bandTex([[50,80,210],[70,110,235],[40,60,180]],9,25)
+};
+function glowSprite(color, scale){
+  const c=document.createElement('canvas'); c.width=c.height=128; const x=c.getContext('2d'), g=x.createRadialGradient(64,64,0,64,64,64);
+  g.addColorStop(0,color); g.addColorStop(.25,color.replace(/[\d.]+\)$/,'0.35)')); g.addColorStop(1,'rgba(0,0,0,0)');
+  x.fillStyle=g; x.fillRect(0,0,128,128);
+  const s=new THREE.Sprite(new THREE.SpriteMaterial({map:new THREE.CanvasTexture(c), blending:THREE.AdditiveBlending, depthWrite:false, transparent:true}));
+  s.scale.set(scale,scale,1); return s;
+}
+
+/* --- sahne grafiği: yörünge düğümü (T) → eksen eğikliği (Rz) → öz dönüş (Ry) → mesh --- */
+const sys = new THREE.Group(); scene.add(sys);
+const SPH = new THREE.SphereGeometry(1, 64, 48);
+function makeVisual(d){
+  const group = new THREE.Group(), tilt = new THREE.Group(), r = d.r;
+  tilt.rotation.z = (d.tilt||0)*DEG;
+  let mat;
+  if (d.key==='sun') mat = sunMat;
+  else if (d.key==='earth') mat = earthMat;
+  else if (TEX[d.key]) mat = new THREE.MeshStandardMaterial({map:TEX[d.key], roughness:.95, metalness:0});
+  else mat = new THREE.MeshStandardMaterial({color:d.col, roughness:.7, metalness:.1, emissive:d.col, emissiveIntensity:.08});
+  const spin = new THREE.Mesh(SPH, mat); spin.scale.setScalar(r);
+  tilt.add(spin); group.add(tilt); sys.add(group);
+  if (d.key==='sun'){ group.add(glowSprite('rgba(255,170,70,0.9)', 26)); }
+  if (d.key==='earth'){ const at=new THREE.Mesh(SPH, atmoMat); at.scale.setScalar(1.09); spin.add(at); }
+  if (d.key==='saturn'){
+    const rg=new THREE.RingGeometry(1.3,2.35,128,1), uv=rg.attributes.uv, ps=rg.attributes.position;
+    for (let i=0;i<uv.count;i++){ const rr=Math.hypot(ps.getX(i),ps.getY(i)); uv.setXY(i,(rr-1.3)/1.05,.5); }
+    const ring=new THREE.Mesh(rg,new THREE.MeshBasicMaterial({map:ringTex(),side:THREE.DoubleSide,transparent:true,depthWrite:false}));
+    ring.rotation.x=-Math.PI/2; ring.scale.setScalar(r); tilt.add(ring);
+  }
+  if (d.launched){ group.add(glowSprite(`rgba(${(d.col>>16)&255},${(d.col>>8)&255},${d.col&255},0.8)`, r*4)); }
+  const wire = new THREE.Mesh(SPH, new THREE.MeshBasicMaterial({color:0x6fd6ff, wireframe:true, transparent:true, opacity:.25}));
+  wire.scale.setScalar(d.key==='moon'?r:r*1.02); wire.visible=false; group.add(wire);
+  const label = document.createElement('div'); label.className='lbl'; label.textContent=d.name; $('labels').appendChild(label);
+  const TN=700, tg=new THREE.BufferGeometry(), tp=new Float32Array(TN*3);
+  tg.setAttribute('position', new THREE.BufferAttribute(tp,3)); tg.setDrawRange(0,0);
+  const trail = new THREE.Line(tg, new THREE.LineBasicMaterial({color:d.col, transparent:true, opacity:.45}));
+  trail.frustumCulled=false; scene.add(trail);
+  const per = d.el ? Math.pow(d.el[0],1.5) : 1;
+  return {def:d, name:d.name, group, tilt, spin, wire, label, trail, tp, tn:0, TN, tdt:d.launched?.004:Math.min(.3,Math.max(.0015,per/300)), tacc:0, radius:r, Mk:d.el?M0(d.el):0, va:null, aa:null};
+}
+function disposeVisual(b){
+  sys.remove(b.group); scene.remove(b.trail); b.trail.geometry.dispose(); b.label.remove();
+  if (b.va){ scene.remove(b.va); scene.remove(b.aa); }
+}
+
+// Kepler referans elipsleri (yörünge elemanlarından analitik)
+const ellGroup = new THREE.Group(); scene.add(ellGroup);
+for (const d of DEFS){
+  if (!d.el || d.key==='moon') continue;
+  const [a,e,i,O,wb]=d.el, R=rot313(O*DEG,i*DEG,(wb-O)*DEG), q=Math.sqrt(1-e*e), pts=[];
+  for (let k=0;k<=256;k++){ const E=k/256*2*Math.PI, p=mul3(R,a*(Math.cos(E)-e),a*q*Math.sin(E)); pts.push(new THREE.Vector3(p[0]*DIST,p[2]*DIST,-p[1]*DIST)); }
+  ellGroup.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({color:0x6f8bb5, transparent:true, opacity:.28})));
+}
+
+// Asteroit kuşağı: InstancedMesh, Kirkwood boşlukları (3:1, 5:2, 7:3, 2:1 rezonansları) ile
+const AN = 3500, astMesh = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1,0), new THREE.MeshStandardMaterial({color:0x8a8178, roughness:1, flatShading:true}), AN);
+const AST = {a:new Float64Array(AN), ph:new Float64Array(AN), inc:new Float64Array(AN), nod:new Float64Array(AN), s:new Float32Array(AN), rx:new Float32Array(AN)};
+{
+  const R=rng(42), gaps=[[2.50,.03],[2.82,.025],[2.95,.02],[3.27,.045]];
+  for (let k=0;k<AN;k++){
+    let a; do { a = 2.1 + R()*1.25; } while (gaps.some(([g,w]) => Math.abs(a-g) < w*(.6+R()*.6)));
+    AST.a[k]=a; AST.ph[k]=R()*Math.PI*2; AST.inc[k]=(R()-.5)*.25; AST.nod[k]=R()*Math.PI*2; AST.s[k]=.07+R()*R()*.2; AST.rx[k]=R()*6;
+  }
+  scene.add(astMesh);
+}
+const dummy = new THREE.Object3D();
+function updateAsteroids(dts, ms){
+  for (let k=0;k<AN;k++){
+    const a=AST.a[k]; AST.ph[k]+=2*Math.PI*Math.sqrt(ms)/(a*Math.sqrt(a))*dts;
+    const th=AST.ph[k], x=a*Math.cos(th), y=a*Math.sin(th), ci=Math.cos(AST.inc[k]), si=Math.sin(AST.inc[k]);
+    const y2=y*ci, z2=y*si, cn=Math.cos(AST.nod[k]), sn=Math.sin(AST.nod[k]), X=x*cn-y2*sn, Y=x*sn+y2*cn;
+    dummy.position.set(X*DIST, z2*DIST, -Y*DIST); dummy.rotation.set(AST.rx[k]+th, th*2, 0); dummy.scale.setScalar(AST.s[k]); dummy.updateMatrix();
+    astMesh.setMatrixAt(k, dummy.matrix);
+  }
+  astMesh.instanceMatrix.needsUpdate = true;
+}
+
+// patlama parçacıkları
+const booms = [];
+function explode(pos, color, big){
+  const N = big?900:450, g=new THREE.BufferGeometry(), p=new Float32Array(N*3), vel=new Float32Array(N*3);
+  for (let i=0;i<N;i++){ const u=Math.random()*2-1,t=Math.random()*6.283,s=Math.sqrt(1-u*u),sp=(big?6:3)*(.3+Math.random()); p.set([pos.x,pos.y,pos.z],3*i); vel.set([s*Math.cos(t)*sp,u*sp,s*Math.sin(t)*sp],3*i); }
+  g.setAttribute('position', new THREE.BufferAttribute(p,3));
+  const m=new THREE.PointsMaterial({color, size:big?.5:.3, transparent:true, blending:THREE.AdditiveBlending, depthWrite:false});
+  const pts=new THREE.Points(g,m); scene.add(pts);
+  const fl=glowSprite('rgba(255,210,150,1)', big?14:7); fl.position.copy(pos); scene.add(fl);
+  booms.push({pts, vel, fl, t:0, life:big?2.2:1.6});
+}
+function updateBooms(dt){
+  for (let k=booms.length-1;k>=0;k--){
+    const b=booms[k]; b.t+=dt; const p=b.pts.geometry.attributes.position.array;
+    for (let i=0;i<p.length;i++) p[i]+=b.vel[i]*dt;
+    b.pts.geometry.attributes.position.needsUpdate=true;
+    const f=1-b.t/b.life; b.pts.material.opacity=Math.max(0,f); b.fl.material.opacity=Math.max(0,f*f); b.fl.scale.multiplyScalar(1+dt*1.5);
+    if (b.t>b.life){ scene.remove(b.pts); scene.remove(b.fl); b.pts.geometry.dispose(); booms.splice(k,1); }
+  }
+}
+
+// debug: kütle merkezi işareti
+const comMark = new THREE.AxesHelper(1.5); comMark.visible=false; scene.add(comMark);
+
+/* =====================================================================
+   5) SİMÜLASYON DURUMU, OLAY KAYDI, DETERMİNİZM
+   ===================================================================== */
+const W = newSys();
+let B = [], mode = 'nbody', method = 'rk4', H = .0005, simTime = 0, stepCount = 0, acc = 0, paused = false, K = .1;
+let E0 = 1, eHist = [], eMarks = [], debug = false, slingOn = false, follow = null, tween = null, launchId = 0;
+let REC = [], SESSION = {method:'rk4', H:.0005}, replay = null, pairsFrame = 0, stepsFrame = 0;
+const toV = (S,i,out) => out.set(S.p[3*i]*DIST, S.p[3*i+2]*DIST, -S.p[3*i+1]*DIST);
+
+function buildFromScratch(){
+  for (const b of B) disposeVisual(b);
+  B = []; follow = null; tween = null; renderInfo();
+  const list = initSystem(W, {moon:true, msun:1});
+  for (const d of list) B.push(makeVisual(d));
+  const earth = B.find(b=>b.def.key==='earth'); B.find(b=>b.def.key==='moon').parent = earth;
+  simTime = 0; stepCount = 0; acc = 0; method = $('selM').value; H = +$('selH').value;
+  $('msS').value = 1; $('msVal').textContent = '1,00 M☉';
+  resetEnergy(true); placeVisuals(); chips();
+}
+function resetEnergy(clear){ E0 = energy(W); if (clear){ eHist=[]; eMarks=[]; } else eMarks.push(simTime); }
+
+function applyEvent(ev){
+  if (ev.type==='launch'){
+    const d = {...LAUNCH[ev.kind], key:'l'+ev.id, name:`${LAUNCH[ev.kind].name}-${ev.id}`, launched:true, type:'Fırlatılan cisim', info:'Sapanla fırlatıldı. Diğer tüm cisimlerin çekiminden etkilenir; çarpışırsa momentum korunarak birleşir.'};
+    addBody(W, ev.p, ev.v, d.m, d.r/DIST, 0); B.push(makeVisual(d)); resetEnergy(); chips();
+  } else if (ev.type==='msun'){ W.m[0] = ev.v; $('msS').value = ev.v; $('msVal').textContent = ev.v.toFixed(2).replace('.',',')+' M☉'; resetEnergy(); }
+  else if (ev.type==='method'){ method = ev.v; $('selM').value = ev.v; }
+  else if (ev.type==='h'){ H = ev.v; $('selH').value = String(ev.v); }
+}
+function newSession(){ REC = []; SESSION = {method:$('selM').value, H:+$('selH').value}; }
+function doEvent(ev){
+  if (replay) return;
+  ev.step = stepCount; REC.push(ev); applyEvent(ev);
+  $('recNote').textContent = `Kayıt: ${REC.length} olay · ${stepCount} adım`;
+}
+function handleCollisions(){
+  let c;
+  while ((c = findCollision(W))){
+    const [i,j] = c, bi=B[i], bj=B[j], big = W.m[i]>1e-5 && W.m[j]>1e-5;
+    const r = mergePair(W,i,j), gb = B[r.gone], kb = B[r.keepOld];
+    const pos = new THREE.Vector3(r.pos[0]*DIST, r.pos[2]*DIST, -r.pos[1]*DIST);
+    explode(pos, gb.def.col, big || kb.def.key==='sun');
+    if (kb.def.key!=='sun'){ const nr=W.r[r.keep]*DIST; kb.spin.scale.setScalar(nr); kb.wire.scale.setScalar(nr*1.02); kb.radius=nr; }
+    toast(`Çarpışma: ${gb.name} → ${kb.name} ile birleşti (momentum korundu)`);
+    if (follow===gb) follow = kb;
+    if (gb.def.key==='earth'){ const mo=B.find(b=>b.def.key==='moon'); if (mo) mo.parent=null; }
+    disposeVisual(gb); B.splice(r.gone,1);
+    resetEnergy(); chips();
+    if (selected===gb) selected = follow===kb ? kb : null;
+  }
+}
+function physicsSteps(n){
+  for (let k=0;k<n;k++){
+    if (replay) while (replay.ptr < REC.length && REC[replay.ptr].step === stepCount) applyEvent(REC[replay.ptr++]);
+    STEP[method](W, H); stepCount++; simTime += H;
+    pairsFrame += W.n*(W.n-1)/2;
+    handleCollisions();
+    if (replay && stepCount >= replay.target) { finishReplay(); break; }
+  }
+}
+function startReplay(){
+  if (mode!=='nbody' || replay) return;
+  const snap = {n:W.n, p:Float64Array.from(W.p.subarray(0,3*W.n)), t:stepCount};
+  const evs = REC.slice();
+  $('selM').value = SESSION.method; $('selH').value = String(SESSION.H);
+  buildFromScratch(); REC = evs;
+  replay = {target:snap.t, snap, ptr:0};
+  if (snap.t===0) finishReplay();
+  setDisabled(true); toast('Tekrar oynatılıyor: aynı başlangıç + aynı olaylar…');
+}
+function finishReplay(){
+  const s = replay.snap; let d = 0;
+  if (s.n===W.n) for (let i=0;i<3*s.n;i++) d = Math.max(d, Math.abs(s.p[i]-W.p[i])); else d = NaN;
+  replay = null; setDisabled(false);
+  const msg = Number.isNaN(d) ? 'Cisim sayısı farklı — deterministik değil!' : `Determinizm testi: ${s.t} adım sonra maks. konum farkı = ${d.toExponential(1)} AU ${d===0?'→ birebir aynı ✓':''}`;
+  $('recNote').textContent = msg; toast(msg, 5000);
+}
+function setDisabled(on){ for (const id of ['selM','selH','msS','bMs1','bSling','bReplay','bCmp','mK','bReset']) $(id).disabled = on || (mode==='kepler' && ['selM','selH','bSling','bReplay'].includes(id)); }
+
+/* --- Kepler modu: konumlar doğrudan yörünge elemanlarından (Newton-Raphson) --- */
+function advanceReference(dts){
+  const ms = W.m[0];
+  for (const b of B){
+    if (!b.def.el) continue;
+    const a=b.def.el[0], mu = b.def.key==='moon' ? G*(DEFS[3].m+DEFS[4].m) : G*(ms+b.def.m);
+    b.Mk += Math.sqrt(mu/(a*a*a))*dts;
+  }
+}
+let nrIters = 0;
+function keplerPositions(){
+  const ms=W.m[0]; nrIters=0;
+  W.p.fill(0,0,3); W.v.fill(0,0,3);
+  B.forEach((b,i)=>{
+    if (!b.def.el) return;
+    if (b.def.key==='moon') return;
+    const s = elemState(b.def.el, G*(ms+b.def.m), b.Mk); nrIters += s.it;
+    W.p.set(s.p,3*i); W.v.set(s.v,3*i);
+  });
+  B.forEach((b,i)=>{
+    if (b.def.key!=='moon') return;
+    const e = B.indexOf(b.parent), s = elemState(b.def.el, G*(DEFS[3].m+DEFS[4].m), b.Mk); nrIters += s.it;
+    for (let c=0;c<3;c++){ W.p[3*i+c]=(e>=0?W.p[3*e+c]:0)+s.p[c]; W.v[3*i+c]=(e>=0?W.v[3*e+c]:0)+s.v[c]; }
+  });
+}
+function setMode(m){
+  if (replay) return;
+  mode = m; $('mN').classList.toggle('on', m==='nbody'); $('mK').classList.toggle('on', m==='kepler');
+  newSession(); buildFromScratch(); setDisabled(false);
+  if (slingOn && m==='kepler') toggleSling();
+  toast(m==='kepler' ? 'Kepler modu: her gezegen sadece Güneş\'i görür; konum her karede Kepler denklemi Newton-Raphson ile çözülerek bulunur.' : 'N-cisim modu: tüm cisimler birbirini çeker, seçili integratörle sayısal çözülür.', 4500);
+}
+
+/* =====================================================================
+   6) GÖRSELLERİ GÜNCELLE
+   ===================================================================== */
+const tmpV = new THREE.Vector3(), tmpE = new THREE.Vector3();
+function placeVisuals(){
+  B.forEach((b,i)=>{
+    toV(W,i,b.group.position);
+    if (b.def.key==='moon' && b.parent){
+      const e = B.indexOf(b.parent);
+      if (e>=0){ toV(W,e,tmpE); b.group.position.sub(tmpE).multiplyScalar(MOON_EX).add(tmpE); }
+    }
+  });
+}
+function pushTrails(dts){
+  if (!$('cTrail').checked) return;
+  for (const b of B){
+    if (b.def.key==='moon' || b.def.key==='sun') continue;
+    b.tacc += dts; if (b.tacc < b.tdt) continue; b.tacc = 0;
+    const p=b.tp, P=b.group.position;
+    if (b.tn < b.TN){ p[3*b.tn]=P.x; p[3*b.tn+1]=P.y; p[3*b.tn+2]=P.z; b.tn++; }
+    else { p.copyWithin(0,3); p[3*b.TN-3]=P.x; p[3*b.TN-2]=P.y; p[3*b.TN-1]=P.z; }
+    b.trail.geometry.setDrawRange(0,b.tn); b.trail.geometry.attributes.position.needsUpdate = true;
+  }
+}
+function spinBodies(dts){
+  for (const b of B){ if (!b.def.rot) continue; b.spin.rotation.y += Math.max(-.06, Math.min(.06, 2*Math.PI*365.25/b.def.rot*dts)); }
+}
+function updateDebug(){
+  comMark.visible = debug;
+  if (!debug){ for (const b of B){ b.wire.visible=false; if (b.va){ b.va.visible=false; b.aa.visible=false; } } return; }
+  accel(W, W.p, A4);
+  let Mt=0; const c=[0,0,0];
+  B.forEach((b,i)=>{
+    Mt+=W.m[i]; for (let k=0;k<3;k++) c[k]+=W.m[i]*W.p[3*i+k];
+    b.wire.visible = b.def.key!=='sun';
+    if (b.def.key==='sun') return;
+    if (!b.va){ b.va=new THREE.ArrowHelper(new THREE.Vector3(1,0,0),new THREE.Vector3(),1,0x82e39a,.4,.25); b.aa=new THREE.ArrowHelper(new THREE.Vector3(1,0,0),new THREE.Vector3(),1,0xff8a3d,.4,.25); scene.add(b.va,b.aa); }
+    const v=[W.v[3*i],W.v[3*i+2],-W.v[3*i+1]], a=[A4[3*i],A4[3*i+2],-A4[3*i+1]], vl=Math.hypot(...v), al=Math.hypot(...a);
+    b.va.visible=b.aa.visible=true; b.va.position.copy(b.group.position); b.aa.position.copy(b.group.position);
+    if (vl>0){ b.va.setDirection(tmpV.set(...v).divideScalar(vl)); b.va.setLength(b.radius+.6*vl,.35,.22); }
+    if (al>0){ b.aa.setDirection(tmpV.set(...a).divideScalar(al)); b.aa.setLength(b.radius+1.6*Math.log10(1+al),.35,.22); }
+  });
+  comMark.position.set(c[0]/Mt*DIST, c[2]/Mt*DIST, -c[1]/Mt*DIST);
+}
+const proj = new THREE.Vector3();
+function updateLabels(){
+  const show = $('cLbl').checked, W2 = innerWidth/2, H2 = innerHeight/2;
+  for (const b of B){
+    if (!show){ b.label.style.display='none'; continue; }
+    proj.copy(b.group.position); proj.y += b.radius; proj.project(cam);
+    const vis = proj.z < 1 && Math.abs(proj.x) < 1.1 && Math.abs(proj.y) < 1.1;
+    b.label.style.display = vis ? 'block' : 'none';
+    if (vis) b.label.style.transform = `translate(${(proj.x*W2+W2).toFixed(1)}px,${(-proj.y*H2+H2).toFixed(1)}px) translate(-50%,-140%)`;
+    b.label.classList.toggle('sel', b===selected);
+  }
+}
+
+/* --- kamera takibi: yumuşak geçiş + kilitlenme --- */
+let selected = null; const lastFollow = new THREE.Vector3();
+function focusBody(b){
+  if (!b) return;
+  selected = b; follow = b;
+  const tp = b.group.position, dir = new THREE.Vector3().subVectors(pCam.position, pCtl.target).normalize();
+  if (dir.lengthSq()<.5) dir.set(.6,.5,.6).normalize();
+  tween = {t:0, fT:ctl.target.clone(), fC:cam.position.clone(), dir, dist: b.radius*7+ (b.def.key==='sun'?10:3)};
+  lastFollow.copy(tp); renderInfo();
+}
+function updateFollow(dt){
+  if (!follow) return;
+  const tp = follow.group.position;
+  if (tween){
+    tween.t = Math.min(1, tween.t + dt/1.1); const s = tween.t<.5 ? 4*tween.t**3 : 1-(-2*tween.t+2)**3/2;
+    ctl.target.lerpVectors(tween.fT, tp, s);
+    if (!ortho){ const goal = tmpV.copy(tween.dir).multiplyScalar(tween.dist).add(tp); cam.position.lerpVectors(tween.fC, goal, s); }
+    else { cam.position.x = ctl.target.x; cam.position.z = ctl.target.z; }
+    if (tween.t>=1) tween = null;
+  } else {
+    tmpV.subVectors(tp, lastFollow); cam.position.add(tmpV); ctl.target.add(tmpV);
+  }
+  lastFollow.copy(tp);
+}
+
+/* =====================================================================
+   7) ENERJİ GRAFİĞİ
+   ===================================================================== */
+const eC = $('eC'), eX = eC.getContext('2d');
+function drawEnergy(){
+  const r = devicePixelRatio||1, w = eC.clientWidth, h = eC.clientHeight;
+  if (eC.width !== Math.round(w*r)){ eC.width = Math.round(w*r); eC.height = Math.round(h*r); }
+  eX.setTransform(r,0,0,r,0,0); eX.clearRect(0,0,w,h);
+  const y = v => h-4-(v+16)/16*(h-8);
+  eX.font = '10px IBM Plex Mono'; eX.fillStyle='#62708a'; eX.strokeStyle='rgba(150,180,230,.12)';
+  for (const v of [-15,-10,-5,0]){ eX.beginPath(); eX.moveTo(30,y(v)); eX.lineTo(w,y(v)); eX.stroke(); eX.fillText('1e'+v,0,y(v)+3); }
+  if (mode==='kepler'){ eX.fillStyle='#8f9bb2'; eX.fillText('Kepler modu: analitik çözüm, enerji korunur',34,h/2); return; }
+  if (eHist.length<2) return;
+  const t0 = eHist[0][0], t1 = eHist[eHist.length-1][0] || t0+1e-9, x = t => 32+(t-t0)/Math.max(1e-9,t1-t0)*(w-34);
+  eX.strokeStyle='rgba(255,174,66,.5)'; for (const m of eMarks) if (m>=t0){ eX.beginPath(); eX.moveTo(x(m),0); eX.lineTo(x(m),h); eX.stroke(); }
+  eX.strokeStyle = {euler:'#ff6b6b', verlet:'#ffd166', rk4:'#6fd6ff'}[method]; eX.lineWidth=1.5; eX.beginPath();
+  eHist.forEach(([t,e],k)=>{ const yy=y(Math.max(-16,Math.min(0,Math.log10(e||1e-17)))); k?eX.lineTo(x(t),yy):eX.moveTo(x(t),yy); }); eX.stroke(); eX.lineWidth=1;
+}
+
+/* =====================================================================
+   8) İNCELEME KARTI: yörünge elemanları, Euler açıları, matrisler, NR
+   ===================================================================== */
+const f = (x,d=3) => Number.isFinite(x) ? x.toFixed(d) : '—';
+const matHTML = (rows) => `<table class="mat">${rows.map(r=>`<tr>${r.map(v=>`<td>${f(v,Math.abs(v)>=100?1:3)}</td>`).join('')}</tr>`).join('')}</table>`;
+function osculating(i, ci, mu){ // anlık yörünge elemanları (merkez cisme göre)
+  const r=[0,1,2].map(c=>W.p[3*i+c]-W.p[3*ci+c]), v=[0,1,2].map(c=>W.v[3*i+c]-W.v[3*ci+c]);
+  const rn=Math.hypot(...r), vn=Math.hypot(...v), hv=[r[1]*v[2]-r[2]*v[1], r[2]*v[0]-r[0]*v[2], r[0]*v[1]-r[1]*v[0]], hn=Math.hypot(...hv);
+  const en=vn*vn/2-mu/rn, a=-mu/(2*en);
+  const ev=[0,1,2].map(c=>((v[(c+1)%3]*hv[(c+2)%3]-v[(c+2)%3]*hv[(c+1)%3])/mu)-r[c]/rn), e=Math.hypot(...ev);
+  const I=Math.acos(Math.max(-1,Math.min(1,hv[2]/hn))), nv=[-hv[1],hv[0],0], nn=Math.hypot(...nv);
+  const O = nn>1e-12 ? Math.atan2(nv[1],nv[0]) : 0;
+  let w = nn>1e-12 && e>1e-9 ? Math.acos(Math.max(-1,Math.min(1,(nv[0]*ev[0]+nv[1]*ev[1])/(nn*e)))) : Math.atan2(ev[1],ev[0]);
+  if (nn>1e-12 && ev[2]<0) w = 2*Math.PI-w;
+  return {rn, vn, a, e, I, O, w};
+}
+function renderInfo(){
+  const R = $('R'), b = selected;
+  if (!b || B.indexOf(b)<0){ R.innerHTML = `<p class="empty">Bir gök cismine tıkla ya da soldan odaklan: kamera yumuşak geçişle kilitlenir, burada yörünge elemanları, Euler açıları, dönüşüm matrisleri ve Newton-Raphson iterasyonları görünür.</p>`; return; }
+  const i = B.indexOf(b), d = b.def, isSun = d.key==='sun', isMoon = d.key==='moon';
+  let html = `<button class="x" id="rX" aria-label="Kapat">×</button><h2 style="color:#${d.col.toString(16).padStart(6,'0')}">${d.name}</h2><p class="typ">${d.type}</p><p class="info">${d.info}</p>`;
+  const m = W.m[i];
+  html += `<div class="kv"><span>Kütle</span><span>${m.toExponential(3)} M☉ (${(m/3.0035e-6).toPrecision(3)} M⊕)</span>`;
+  if (!isSun){
+    const ci = isMoon && b.parent && B.indexOf(b.parent)>=0 ? B.indexOf(b.parent) : 0, mu = G*(W.m[ci]+m), o = osculating(i,ci,mu);
+    const vesc = Math.sqrt(2*mu/o.rn);
+    html += `<span>${isMoon?'Dünya\'ya':'Güneş\'e'} uzaklık</span><span>${f(o.rn,4)} AU</span><span>Hız</span><span>${f(o.vn*KMS,2)} km/s</span><span>Kaçış hızı</span><span>${f(vesc*KMS,2)} km/s</span>`;
+    html += `<span>Yarı büyük eksen a</span><span>${o.a>0?f(o.a,4)+' AU':'hiperbolik'}</span><span>Basıklık e</span><span>${f(o.e,4)}</span><span>Periyot</span><span>${o.a>0&&o.e<1?f(Math.pow(o.a,1.5)*2*Math.PI/Math.sqrt(mu),3)+' yıl':'kaçış yörüngesi'}</span></div>`;
+    html += `<h4>3-1-3 Euler açıları (anlık)</h4><div class="kv"><span>Ω düğüm boylamı (z)</span><span>${f(o.O/DEG,2)}°</span><span>i eğiklik (N)</span><span>${f(o.I/DEG,3)}°</span><span>ω günberi argümanı (z')</span><span>${f(o.w/DEG,2)}°</span></div>`;
+    const Rm = rot313(o.O,o.I,o.w);
+    html += `<p class="note">R = R<sub>z</sub>(Ω)·R<sub>x</sub>(i)·R<sub>z</sub>(ω) — yörünge düzleminden ekliptiğe</p>${matHTML([Rm.slice(0,3),Rm.slice(3,6),Rm.slice(6,9)])}`;
+    if (d.el){
+      const tr=[], ref = elemState(d.el, isMoon?G*(DEFS[3].m+DEFS[4].m):G*(W.m[0]+d.m), b.Mk, tr);
+      const bc = bisectCount(b.Mk, d.el[1]);
+      html += `<h4>Kepler denklemi: M = E − e·sin E (Newton-Raphson)</h4><div class="nr">${tr.map((s,k)=>`<div><span>E<sub>${k}</sub> = ${s.E.toFixed(12)}</span><span>|f| = ${Math.abs(s.f).toExponential(1)}</span></div>`).join('')}</div>`;
+      html += `<p class="note">Newton ${tr.length-1} iterasyonda 1e-15'e yakınsadı (karesel yakınsama: hata her adımda ~karesi). Aynı tolerans için ikiye bölme ${bc} iterasyon ister.</p>`;
+      if (mode==='nbody' && !isMoon){
+        const dx = Math.hypot(W.p[3*i]-W.p[0]-ref.p[0], W.p[3*i+1]-W.p[1]-ref.p[1], W.p[3*i+2]-W.p[2]-ref.p[2]);
+        html += `<p class="note">N-cisim konumu ile analitik Kepler konumu farkı: <b class="mono" style="color:var(--yel)">${dx.toExponential(2)} AU</b> — diğer gezegenlerin çekimi (pertürbasyon) + sayısal hata.</p>`;
+      }
+    }
+  } else html += `</div>`;
+  const mw = b.spin.matrixWorld.elements, pm = cam.projectionMatrix.elements, row = (e,r)=>[e[r],e[r+4],e[r+8],e[r+12]];
+  html += `<h4>Model matrisi M = T · R<sub>eğiklik</sub> · R<sub>dönüş</sub> · S</h4><p class="note">Sahne grafiği: Sahne → yörünge düğümü (T) → eksen eğikliği ${f(d.tilt||0,1)}° → öz dönüş → mesh</p>${matHTML([0,1,2,3].map(r=>row(mw,r)))}`;
+  html += `<h4>Projeksiyon matrisi P (${ortho?'ortografik':'perspektif'})</h4>${matHTML([0,1,2,3].map(r=>row(pm,r)))}`;
+  html += `<p class="note">${ortho?'Ortografik: w = 1, derinlikle küçülme yok (teknik resim görünümü).':'Perspektif: 4. satır (0,0,−1,0) → w = −z, bölmeyle uzaktaki cisimler küçülür.'} near = ${cam.near}, far = ${cam.far}</p>`;
+  R.innerHTML = html;
+  $('rX').onclick = () => { selected = null; follow = null; renderInfo(); };
+}
+
+/* =====================================================================
+   9) SAPAN: ekliptik düzleme ışın atma + RK4 yörünge tahmini
+   ===================================================================== */
+const ray = new THREE.Raycaster(), plane = new THREE.Plane(new THREE.Vector3(0,1,0), 0), ndc = new THREE.Vector2();
+let sling = null, downXY = null;
+const pullLine = new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(),new THREE.Vector3()]), new THREE.LineBasicMaterial({color:0xffae42}));
+const predG = new THREE.BufferGeometry(); predG.setAttribute('position', new THREE.BufferAttribute(new Float32Array(1200*3),3));
+const predLine = new THREE.Line(predG, new THREE.LineDashedMaterial({color:0xffd166, dashSize:.6, gapSize:.4, transparent:true, opacity:.9}));
+pullLine.visible = predLine.visible = false; pullLine.frustumCulled = predLine.frustumCulled = false; scene.add(pullLine, predLine);
+const PS = newSys();
+function setNDC(e){ const r = canvas.getBoundingClientRect(); ndc.set((e.clientX-r.left)/r.width*2-1, -(e.clientY-r.top)/r.height*2+1); }
+function planeHit(e){ setNDC(e); ray.setFromCamera(ndc, cam); return ray.ray.intersectPlane(plane, new THREE.Vector3()); }
+const toPhys = V => [V.x/DIST, -V.z/DIST, 0];
+function slingVel(){ const a=toPhys(sling.start), b=toPhys(sling.cur); return [(a[0]-b[0])*2.6, (a[1]-b[1])*2.6, 0]; }
+function predict(){
+  const p = toPhys(sling.start), v = slingVel(), L = LAUNCH[+$('selL').value];
+  copySys(W, PS); const k = addBody(PS, p, v, L.m, L.r/DIST, 0);
+  const arr = predG.attributes.position.array; let n = 0;
+  for (let s=0; s<1200; s++){
+    STEP.rk4(PS, 1/500);
+    arr[3*n]=PS.p[3*k]*DIST; arr[3*n+1]=PS.p[3*k+2]*DIST; arr[3*n+2]=-PS.p[3*k+1]*DIST; n++;
+    const c = findCollision(PS); if (c && (c[0]===k||c[1]===k)) break;
+  }
+  predG.setDrawRange(0,n); predG.attributes.position.needsUpdate = true; predLine.computeLineDistances();
+  const vn = Math.hypot(...v), rn = Math.hypot(p[0]-W.p[0], p[1]-W.p[1]), ve = Math.sqrt(2*G*W.m[0]/rn);
+  return `v = ${(vn*KMS).toFixed(1)} km/s · kaçış hızı ${(ve*KMS).toFixed(1)} km/s ${vn>ve?'→ sistemden kaçar':''}`;
+}
+canvas.addEventListener('pointerdown', e => {
+  downXY = [e.clientX, e.clientY];
+  if (slingOn && mode==='nbody' && !replay && e.button===0){
+    const h = planeHit(e); if (!h) return;
+    sling = {start:h, cur:h.clone()}; e.stopImmediatePropagation(); canvas.setPointerCapture(e.pointerId);
+  }
+}, {capture:true});
+canvas.addEventListener('pointermove', e => {
+  if (!sling) return;
+  const h = planeHit(e); if (h) sling.cur = h;
+  pullLine.geometry.setFromPoints([sling.start, sling.cur]); pullLine.visible = predLine.visible = true;
+  const tip = $('tip'); tip.style.display='block'; tip.style.left=(e.clientX+14)+'px'; tip.style.top=(e.clientY+14)+'px'; tip.textContent = predict();
+});
+canvas.addEventListener('pointerup', e => {
+  if (sling){
+    const p = toPhys(sling.start), v = slingVel();
+    if (Math.hypot(...v) > 1e-4) doEvent({type:'launch', kind:+$('selL').value, id:++launchId, p, v});
+    sling = null; pullLine.visible = predLine.visible = false; $('tip').style.display='none'; return;
+  }
+  if (downXY && Math.hypot(e.clientX-downXY[0], e.clientY-downXY[1]) < 5){
+    setNDC(e); ray.setFromCamera(ndc, cam);
+    const hit = ray.intersectObjects(B.map(b=>b.spin), false)[0];
+    if (hit) focusBody(B.find(b=>b.spin===hit.object));
+  }
+});
+
+/* =====================================================================
+   10) İNTEGRATÖR KARŞILAŞTIRMASI (arka planda, aynı başlangıç)
+   ===================================================================== */
+const COL = {euler:'#ff6b6b', verlet:'#ffd166', rk4:'#6fd6ff'}, NAME = {euler:'Euler', verlet:'Verlet', rk4:'RK4'};
+const tick = () => new Promise(r=>setTimeout(r,16));
+function chart(cv, series, o){
+  const r=devicePixelRatio||1, w=cv.clientWidth, h=cv.clientHeight; cv.width=w*r; cv.height=h*r;
+  const x=cv.getContext('2d'); x.setTransform(r,0,0,r,0,0); x.clearRect(0,0,w,h);
+  const L=52, Bm=34, X=v=>L+(v-o.x0)/(o.x1-o.x0)*(w-L-12), Y=v=>h-Bm-(v-o.y0)/(o.y1-o.y0)*(h-Bm-12);
+  x.font='11px IBM Plex Mono'; x.strokeStyle='rgba(150,180,230,.13)'; x.fillStyle='#7d8aa3';
+  for (let v=Math.ceil(o.y0); v<=o.y1; v+=o.ys){ x.beginPath(); x.moveTo(L,Y(v)); x.lineTo(w-12,Y(v)); x.stroke(); x.fillText('1e'+v,4,Y(v)+4); }
+  for (const v of o.xt){ x.fillText(o.xf(v), X(v)-10, h-Bm+16); }
+  x.fillText(o.xl, w/2-40, h-4);
+  for (const s of series){
+    x.strokeStyle=s.c; x.fillStyle=s.c; x.lineWidth=1.8; x.beginPath(); let st=false;
+    for (const [a,b] of s.pts){ if (!Number.isFinite(b)) { st=false; continue; } const yy=Y(Math.max(o.y0,Math.min(o.y1,b))); st?x.lineTo(X(a),yy):x.moveTo(X(a),yy); st=true; }
+    x.stroke(); if (s.dots) for (const [a,b] of s.pts) if (Number.isFinite(b)){ x.beginPath(); x.arc(X(a),Y(Math.max(o.y0,Math.min(o.y1,b))),3,0,7); x.fill(); }
+  }
+  x.lineWidth=1; let ly=18; for (const s of series){ x.fillStyle=s.c; x.fillRect(w-150,ly-8,10,10); x.fillStyle='#dbe6f7'; x.fillText(s.label,w-134,ly+1); ly+=16; }
+}
+async function runCompare(){
+  $('C').style.display='flex'; $('cStat').textContent='Test 1/2: 10 yıllık enerji korunumu…'; $('cSum').innerHTML='';
+  await tick();
+  const T=10, h=H, steps=Math.round(T/h), every=Math.max(1,Math.floor(steps/350)), resA=[];
+  for (const m of ['euler','verlet','rk4']){
+    const S=newSys(); initSystem(S,{moon:true}); const e0=energy(S), pts=[], t0=performance.now();
+    for (let k=1;k<=steps;k++){ STEP[m](S,h); if (k%every===0) pts.push([k*h, Math.log10(Math.abs((energy(S)-e0)/e0)||1e-17)]); }
+    resA.push({m, pts, ms:performance.now()-t0, last:pts[pts.length-1][1]});
+    $('cStat').textContent=`Test 1/2: ${NAME[m]} bitti (${(performance.now()-t0).toFixed(0)} ms)…`; await tick();
+  }
+  chart($('cA'), resA.map(r=>({c:COL[r.m], pts:r.pts, label:`${NAME[r.m]} · ${r.ms.toFixed(0)} ms`})), {x0:0,x1:T,y0:-16,y1:1,ys:3,xt:[0,2,4,6,8,10],xf:v=>v+'',xl:'zaman (yıl)'});
+  $('cStat').textContent='Test 2/2: yakınsama mertebesi (referans: RK4, h = 1/25600)…'; await tick();
+  const only=['sun','earth','jupiter','saturn'], T2=2, ref=newSys(); initSystem(ref,{only});
+  for (let k=0;k<Math.round(T2*25600);k++) STEP.rk4(ref,1/25600);
+  const hs=[1/100,1/200,1/400,1/800,1/1600,1/3200], resB=[];
+  for (const m of ['euler','verlet','rk4']){
+    const pts=[];
+    for (const hh of hs){ const S=newSys(); initSystem(S,{only}); const n=Math.round(T2/hh); for (let k=0;k<n;k++) STEP[m](S,hh); let er=0; for (let i=0;i<3*S.n;i++) er=Math.max(er,Math.abs(S.p[i]-ref.p[i])); pts.push([Math.log10(hh), Math.log10(er||1e-17)]); }
+    const use=pts.filter(p=>p[1]>-12.5 && p[1]<0); let sl=NaN;
+    if (use.length>=2){ const mx=use.reduce((s,p)=>s+p[0],0)/use.length, my=use.reduce((s,p)=>s+p[1],0)/use.length; sl=use.reduce((s,p)=>s+(p[0]-mx)*(p[1]-my),0)/use.reduce((s,p)=>s+(p[0]-mx)**2,0); }
+    resB.push({m, pts, sl}); await tick();
+  }
+  chart($('cB'), resB.map(r=>({c:COL[r.m], pts:r.pts, dots:true, label:`${NAME[r.m]} · eğim ${f(r.sl,2)}`})), {x0:Math.log10(1/3200)-.05,x1:Math.log10(1/100)+.05,y0:-14,y1:1,ys:2,xt:hs.map(Math.log10),xf:v=>'1/'+Math.round(1/10**v),xl:'adım h (yıl), log ölçek'});
+  $('cStat').textContent='Tamamlandı.';
+  const pct = v => (10**v*100).toPrecision(2)+'%';
+  $('cSum').innerHTML = `<p><b>Enerji:</b> 10 yılda Euler enerjinin <b class="mono" style="color:${COL.euler}">${pct(resA[0].last)}</b>'ini kaybetti/kazandı (yörüngeler spiral çizer); Verlet <b class="mono" style="color:${COL.verlet}">${pct(resA[1].last)}</b> civarında salınıp sınırlı kalır (simplektik); RK4 <b class="mono" style="color:${COL.rk4}">${pct(resA[2].last)}</b>.</p>
+  <p><b>Mertebe:</b> ölçülen eğimler Euler ${f(resB[0].sl,2)}, Verlet ${f(resB[1].sl,2)}, RK4 ${f(resB[2].sl,2)} — teorik değerler 1, 2, 4. h yarıya inince hata Euler'de 2, Verlet'te 4, RK4'te 16 kat azalır. RK4 çizgisinin çok küçük h'de düzleşmesi <b>yuvarlama hatasıdır</b>: toplam hata = kesme hatası + yuvarlama hatası.</p>`;
+}
+$('cX').onclick = () => $('C').style.display='none';
+$('C').addEventListener('click', e => { if (e.target.id==='C') $('C').style.display='none'; });
+
+/* =====================================================================
+   11) ARAYÜZ BAĞLANTILARI
+   ===================================================================== */
+function kFromSlider(){ K = Math.pow(10, -3 + 3.7*$('kS').value/100); const d=K*365.25; $('kVal').textContent = paused ? 'durdu' : (d<1? (d*24).toFixed(1)+' saat/sn' : d<60 ? d.toFixed(1)+' gün/sn' : (K).toFixed(2)+' yıl/sn'); }
+$('kS').oninput = kFromSlider;
+const setK = k => { $('kS').value = (Math.log10(k)+3)/3.7*100; kFromSlider(); };
+const togglePause = () => { paused=!paused; $('bPause').textContent = paused?'Devam':'Duraklat'; $('bPause').classList.toggle('on',paused); kFromSlider(); };
+$('bPause').onclick = togglePause;
+$('bDay').onclick = () => setK(1/365.25);
+$('bYear').onclick = () => setK(1);
+$('mN').onclick = () => setMode('nbody'); $('mK').onclick = () => setMode('kepler');
+$('selM').onchange = e => doEvent({type:'method', v:e.target.value});
+$('selH').onchange = e => doEvent({type:'h', v:+e.target.value});
+$('msS').oninput = e => { const v=+e.target.value; if (mode==='kepler'){ W.m[0]=v; $('msVal').textContent=v.toFixed(2).replace('.',',')+' M☉'; } else doEvent({type:'msun', v}); };
+$('bMs1').onclick = () => { if (mode==='kepler'){ W.m[0]=1; $('msS').value=1; $('msVal').textContent='1,00 M☉'; } else doEvent({type:'msun', v:1}); };
+$('bReset').onclick = () => { if (replay) return; newSession(); buildFromScratch(); $('recNote').textContent='Kayıt: 0 olay'; };
+function toggleSling(){ if (mode==='kepler' && !slingOn) return toast('Sapan sadece N-cisim modunda çalışır'); slingOn=!slingOn; $('bSling').classList.toggle('on',slingOn); $('bSling').textContent='Sapan modu: '+(slingOn?'açık — düzlemde sürükle':'kapalı'); }
+$('bSling').onclick = toggleSling;
+function toggleOrtho(){
+  ortho=!ortho; $('bOrtho').classList.toggle('on',ortho);
+  const t = pCtl.target.clone();
+  cam = ortho?oCam:pCam; ctl = ortho?oCtl:pCtl; pCtl.enabled=!ortho; oCtl.enabled=ortho; rPass.camera = cam;
+  if (ortho){ oCtl.target.set(t.x,0,t.z); oCam.position.set(t.x,2000,t.z); } else pCtl.target.copy(oCtl.target);
+  if (follow) lastFollow.copy(follow.group.position);
+  renderInfo();
+}
+$('bOrtho').onclick = toggleOrtho;
+$('bDebug').onclick = () => { debug=!debug; $('bDebug').classList.toggle('on',debug); };
+$('cTrail').onchange = e => { for (const b of B){ b.trail.visible=e.target.checked; if(!e.target.checked){ b.tn=0; b.trail.geometry.setDrawRange(0,0);} } };
+$('cEll').onchange = e => ellGroup.visible = e.target.checked;
+$('cAst').onchange = e => astMesh.visible = e.target.checked;
+$('cBloom').onchange = e => bloom.enabled = e.target.checked;
+$('bCmp').onclick = runCompare;
+$('bReplay').onclick = startReplay;
+function chips(){ $('chips').innerHTML = B.map((b,i)=>`<button class="chip" data-i="${i}">${i<10?`<kbd>${i}</kbd> `:''}${b.name}</button>`).join(''); }
+$('chips').onclick = e => { const c=e.target.closest('.chip'); if (c) focusBody(B[+c.dataset.i]); };
+addEventListener('keydown', e => {
+  if (e.target.tagName==='SELECT' || e.target.tagName==='INPUT' && e.target.type!=='range' && e.target.type!=='checkbox') return;
+  const k = e.key.toLowerCase();
+  if (k===' '){ e.preventDefault(); togglePause(); }
+  else if (k==='s') toggleSling(); else if (k==='o') toggleOrtho(); else if (k==='d') $('bDebug').click(); else if (k==='r') $('bReset').click();
+  else if (k==='escape'){ follow=null; tween=null; $('C').style.display='none'; }
+  else if (/^[0-9]$/.test(k) && B[+k]) focusBody(B[+k]);
+});
+let toastT; function toast(msg, ms=3000){ const t=$('toast'); t.textContent=msg; t.style.opacity=1; clearTimeout(toastT); toastT=setTimeout(()=>t.style.opacity=0, ms); }
+addEventListener('resize', () => {
+  const a=innerWidth/innerHeight; renderer.setSize(innerWidth,innerHeight,false); composer.setSize(innerWidth,innerHeight);
+  pCam.aspect=a; pCam.updateProjectionMatrix(); oCam.left=-OH*a; oCam.right=OH*a; oCam.updateProjectionMatrix();
+});
+
+/* =====================================================================
+   12) ANA DÖNGÜ
+   ===================================================================== */
+newSession(); buildFromScratch(); kFromSlider(); setDisabled(false);
+let last = performance.now(), frameN = 0, fpsAcc = 0, fpsN = 0;
+function frame(now){
+  requestAnimationFrame(frame);
+  const dt = Math.min(.1, (now-last)/1000); last = now; frameN++; fpsAcc+=dt; fpsN++;
+  pairsFrame = 0; let dts = 0;
+  if (mode==='nbody'){
+    let n;
+    if (replay) n = Math.min(Math.max(1, Math.ceil(replay.target/150)), replay.target-stepCount);
+    else { acc += (paused?0:K)*dt; n = Math.floor(acc/H); acc -= n*H; if (n>4000){ n=4000; acc=0; } }
+    const t0 = simTime; physicsSteps(n); stepsFrame = n; dts = simTime - t0;
+    advanceReference(dts);
+    if (n>0 && !replay){ eHist.push([simTime, Math.abs((energy(W)-E0)/E0)]); if (eHist.length>700) eHist.shift(); }
+    else if (n>0){ eHist.push([simTime, Math.abs((energy(W)-E0)/E0)]); if (eHist.length>700) eHist.shift(); }
+  } else {
+    dts = (paused?0:K)*dt; simTime += dts; advanceReference(dts); keplerPositions(); stepsFrame = 0;
+  }
+  placeVisuals(); pushTrails(dts); spinBodies(dts);
+  if (astMesh.visible) updateAsteroids(dts, W.m[0]);
+  updateBooms(dt);
+  sunU.time.value += dt; earthU.time.value += dt;
+  const sb = B.find(b=>b.def.key==='sun'); if (sb){ sunLight.position.copy(sb.group.position); earthU.sunPos.value.copy(sb.group.position); }
+  updateDebug(); updateFollow(dt); ctl.update(); updateLabels();
+  composer.render();
+  if (frameN%3===0) drawEnergy();
+  if (frameN%12===0){
+    $('tT').textContent = simTime.toFixed(3); $('tS').textContent = stepsFrame; $('tP').textContent = pairsFrame.toLocaleString('tr-TR');
+    $('tF').textContent = Math.round(fpsN/fpsAcc); fpsAcc=0; fpsN=0;
+    $('eVal').textContent = mode==='nbody' && eHist.length ? eHist[eHist.length-1][1].toExponential(2) : '—';
+    if (selected) renderInfo();
+    if (!replay && mode==='nbody') $('recNote').textContent = $('recNote').textContent.startsWith('Determinizm') ? $('recNote').textContent : `Kayıt: ${REC.length} olay · ${stepCount} adım`;
+  }
+}
+requestAnimationFrame(frame);
+}
+</script>
+</body>
+</html>
